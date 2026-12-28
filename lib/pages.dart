@@ -10,6 +10,12 @@ PreferredSizeWidget appBarOf(String title, {List<Widget>? actions}) => AppBar(
       actions: actions,
     );
 
+BoxDecoration cardDeco() => BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 4))],
+    );
+
 Widget classDropdown({
   required List<Map<String, Object?>> classes,
   required int? value,
@@ -27,10 +33,105 @@ Widget classDropdown({
       onChanged: onChanged,
     );
 
-// ======================= الرئيسية: التحضير اليومي =======================
+// ======================= الرئيسية: الصفوف =======================
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  List<Map<String, Object?>> _classes = [];
+  List<Map<String, Object?>> _students = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final c = await Db.I.classes();
+    final s = await Db.I.students();
+    if (!mounted) return;
+    setState(() {
+      _classes = c;
+      _students = s;
+      _loading = false;
+    });
+  }
+
+  int _countOf(int? classId) => _students.where((s) => classId == null || s['class_id'] == classId).length;
+
+  void _open(int? classId, String title) => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => AttendancePage(classId: classId, title: title)),
+      ).then((_) => _load());
+
+  Widget _classCard(int? id, String title, int count) => Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        decoration: cardDeco(),
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          leading: Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(gradient: kGradient, borderRadius: BorderRadius.circular(14)),
+            child: Icon(id == null ? Icons.groups : Icons.school, color: Colors.white),
+          ),
+          title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          subtitle: Text('$count طالب'),
+          trailing: const Icon(Icons.chevron_left),
+          onTap: () => _open(id, title),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    return Scaffold(
+      appBar: appBarOf('الرئيسية'),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(
+                padding: const EdgeInsets.all(12),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(gradient: kGradient, borderRadius: BorderRadius.circular(20)),
+                    child: Column(children: [
+                      Text(hijriText(today),
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 17)),
+                      Text(gregText(today), style: const TextStyle(color: Colors.white70)),
+                    ]),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('اختر الصف لتحضير طلابه', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  const SizedBox(height: 10),
+                  _classCard(null, 'كل الطلاب', _countOf(null)),
+                  for (final c in _classes) _classCard(c['id'] as int, c['name'] as String, _countOf(c['id'] as int)),
+                  if (_classes.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Text('لا توجد صفوف بعد. أضفها من تبويب الطلاب', textAlign: TextAlign.center),
+                    ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+// ======================= التحضير لصف محدد أو لكل الطلاب =======================
 class AttendancePage extends StatefulWidget {
+  final int? classId;
+  final String title;
   final DateTime? initialDay;
-  const AttendancePage({super.key, this.initialDay});
+  const AttendancePage({super.key, this.classId, this.title = 'التحضير اليومي', this.initialDay});
   @override
   State<AttendancePage> createState() => _AttendancePageState();
 }
@@ -38,9 +139,7 @@ class AttendancePage extends StatefulWidget {
 class _AttendancePageState extends State<AttendancePage> {
   late DateTime _day;
   List<Map<String, Object?>> _students = [];
-  List<Map<String, Object?>> _classes = [];
   Map<int, int> _status = {};
-  int? _classFilter;
   bool _loading = true;
 
   @override
@@ -53,19 +152,22 @@ class _AttendancePageState extends State<AttendancePage> {
 
   Future<void> _load() async {
     final s = await Db.I.students();
-    final c = await Db.I.classes();
     final a = await Db.I.attendanceFor(dayKey(_day));
     if (!mounted) return;
     setState(() {
       _students = s;
-      _classes = c;
       _status = a;
       _loading = false;
     });
   }
 
   List<Map<String, Object?>> get _visible =>
-      _students.where((s) => _classFilter == null || s['class_id'] == _classFilter).toList();
+      _students.where((s) => widget.classId == null || s['class_id'] == widget.classId).toList();
+
+  String? get _className {
+    if (widget.classId == null) return null;
+    return widget.title;
+  }
 
   int _count(int st) => _status.values.where((v) => v == st).length;
 
@@ -125,28 +227,27 @@ class _AttendancePageState extends State<AttendancePage> {
   Widget build(BuildContext context) {
     final vis = _visible;
     return Scaffold(
-      appBar: appBarOf('التحضير اليومي', actions: [
-        IconButton(tooltip: 'تصدير PDF', icon: const Icon(Icons.picture_as_pdf_outlined), onPressed: () => exportPdf(_day, context)),
-        IconButton(tooltip: 'تصدير CSV', icon: const Icon(Icons.table_chart_outlined), onPressed: () => exportCsv(_day, context)),
+      appBar: appBarOf(widget.title, actions: [
+        IconButton(
+          tooltip: 'تصدير PDF',
+          icon: const Icon(Icons.picture_as_pdf_outlined),
+          onPressed: () => exportPdf(_day, context, classId: widget.classId, className: _className),
+        ),
+        IconButton(
+          tooltip: 'تصدير Excel',
+          icon: const Icon(Icons.table_chart_outlined),
+          onPressed: () => exportExcel(_day, context, classId: widget.classId, className: _className),
+        ),
       ]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : Column(
               children: [
                 _dateCard(),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-                  child: classDropdown(
-                    classes: _classes,
-                    value: _classFilter,
-                    onChanged: (v) => setState(() => _classFilter = v),
-                    allLabel: 'كل الطلاب',
-                  ),
-                ),
                 _statsBar(),
                 Expanded(
                   child: vis.isEmpty
-                      ? const Center(child: Text('لا يوجد طلاب. أضفهم من تبويب الطلاب'))
+                      ? const Center(child: Text('لا يوجد طلاب في هذا الصف'))
                       : ListView.builder(
                           padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
                           itemCount: vis.length,
@@ -214,10 +315,7 @@ class _AttendancePageState extends State<AttendancePage> {
               child: Container(
                 margin: const EdgeInsets.symmetric(horizontal: 3),
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                decoration: BoxDecoration(
-                  color: statusColors[st]!.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(14),
-                ),
+                decoration: BoxDecoration(color: statusColors[st]!.withOpacity(0.12), borderRadius: BorderRadius.circular(14)),
                 child: Column(children: [
                   Text('${_count(st)}',
                       style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: statusColors[st])),
@@ -236,11 +334,7 @@ class _AttendancePageState extends State<AttendancePage> {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 4))],
-      ),
+      decoration: cardDeco(),
       child: Column(
         children: [
           Row(
@@ -290,15 +384,10 @@ class _AttendancePageState extends State<AttendancePage> {
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(vertical: 9),
         alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? c : c.withOpacity(0.08),
-          borderRadius: BorderRadius.circular(12),
-        ),
+        decoration: BoxDecoration(color: selected ? c : c.withOpacity(0.08), borderRadius: BorderRadius.circular(12)),
         child: FittedBox(
-          child: Text(
-            statusLabels[st]!,
-            style: TextStyle(color: selected ? Colors.white : c, fontWeight: FontWeight.bold, fontSize: 12),
-          ),
+          child: Text(statusLabels[st]!,
+              style: TextStyle(color: selected ? Colors.white : c, fontWeight: FontWeight.bold, fontSize: 12)),
         ),
       ),
     );
@@ -342,22 +431,12 @@ class _StudentsPageState extends State<StudentsPage> {
           (s['name'] as String).contains(_q.trim()))
       .toList();
 
-  Future<void> _addClass() async {
-    final ctrl = TextEditingController();
-    final name = await showDialog<String>(
+  Future<void> _manageClasses() async {
+    await showModalBottomSheet<void>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('إضافة فصل / صف'),
-        content: TextField(controller: ctrl, decoration: const InputDecoration(hintText: 'مثال: الصف الأول أ')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(context, ctrl.text.trim()), child: const Text('حفظ')),
-        ],
-      ),
+      isScrollControlled: true,
+      builder: (_) => const _ClassesSheet(),
     );
-    if (name == null || name.isEmpty) return;
-    final ok = await Db.I.addClass(name);
-    if (!ok && mounted) snack(context, 'هذا الفصل موجود مسبقاً');
     _load();
   }
 
@@ -374,10 +453,10 @@ class _StudentsPageState extends State<StudentsPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        content: Text('حذف الطالب "$name" مع سجلات حضوره؟'),
+        content: Text('نقل الطالب "$name" إلى المهملات؟ يمكنك استعادته خلال 15 يوماً.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('نقل')),
         ],
       ),
     );
@@ -392,7 +471,7 @@ class _StudentsPageState extends State<StudentsPage> {
     final vis = _vis;
     return Scaffold(
       appBar: appBarOf('الطلاب (${_students.length})', actions: [
-        IconButton(tooltip: 'إضافة فصل', icon: const Icon(Icons.class_outlined), onPressed: _addClass),
+        IconButton(tooltip: 'إدارة الصفوف', icon: const Icon(Icons.class_outlined), onPressed: _manageClasses),
       ]),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: kPrimary,
@@ -418,7 +497,7 @@ class _StudentsPageState extends State<StudentsPage> {
                     classes: _classes,
                     value: _classFilter,
                     onChanged: (v) => setState(() => _classFilter = v),
-                    allLabel: 'كل الفصول',
+                    allLabel: 'كل الصفوف',
                   ),
                 ),
                 Expanded(
@@ -431,7 +510,7 @@ class _StudentsPageState extends State<StudentsPage> {
                             final s = vis[i];
                             return Container(
                               margin: const EdgeInsets.only(bottom: 10),
-                              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                              decoration: cardDeco(),
                               child: ListTile(
                                 leading: Container(
                                   width: 36,
@@ -441,7 +520,7 @@ class _StudentsPageState extends State<StudentsPage> {
                                   child: Text('${i + 1}', style: const TextStyle(color: Colors.white)),
                                 ),
                                 title: Text(s['name'] as String),
-                                subtitle: Text((s['class_name'] as String?) ?? 'بدون فصل'),
+                                subtitle: Text((s['class_name'] as String?) ?? 'بدون صف'),
                                 trailing: IconButton(
                                   icon: const Icon(Icons.delete_outline, color: Colors.red),
                                   onPressed: () => _delete(s['id'] as int, s['name'] as String),
@@ -453,6 +532,111 @@ class _StudentsPageState extends State<StudentsPage> {
                 ),
               ],
             ),
+    );
+  }
+}
+
+class _ClassesSheet extends StatefulWidget {
+  const _ClassesSheet();
+  @override
+  State<_ClassesSheet> createState() => _ClassesSheetState();
+}
+
+class _ClassesSheetState extends State<_ClassesSheet> {
+  final _ctrl = TextEditingController();
+  List<Map<String, Object?>> _classes = [];
+  Map<int, int> _counts = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final c = await Db.I.classes();
+    final s = await Db.I.students();
+    final counts = <int, int>{};
+    for (final st in s) {
+      final id = st['class_id'];
+      if (id is int) counts[id] = (counts[id] ?? 0) + 1;
+    }
+    if (!mounted) return;
+    setState(() {
+      _classes = c;
+      _counts = counts;
+    });
+  }
+
+  Future<void> _add() async {
+    final name = _ctrl.text.trim();
+    if (name.isEmpty) return;
+    final ok = await Db.I.addClass(name);
+    if (!ok) {
+      if (mounted) snack(context, 'اسم الصف موجود أو في المهملات');
+      return;
+    }
+    _ctrl.clear();
+    _load();
+  }
+
+  Future<void> _remove(int id, String name) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        content: Text('نقل الصف "$name" وجميع طلابه إلى المهملات؟ يمكنك استعادته خلال 15 يوماً.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('نقل')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await Db.I.deleteClass(id);
+      _load();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('إدارة الصفوف', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: TextField(controller: _ctrl, decoration: const InputDecoration(hintText: 'اسم الصف الجديد'))),
+              const SizedBox(width: 8),
+              FilledButton(onPressed: _add, child: const Text('إضافة')),
+            ]),
+            const SizedBox(height: 10),
+            if (_classes.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('لا توجد صفوف')),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 350),
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final c in _classes)
+                    ListTile(
+                      leading: const Icon(Icons.class_outlined),
+                      title: Text(c['name'] as String),
+                      subtitle: Text('${_counts[c['id'] as int] ?? 0} طالب'),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.delete_outline, color: Colors.red),
+                        onPressed: () => _remove(c['id'] as int, c['name'] as String),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -506,7 +690,7 @@ class _BulkAddSheetState extends State<_BulkAddSheet> {
               classes: widget.classes,
               value: _cls,
               onChanged: (v) => setState(() => _cls = v),
-              allLabel: 'بدون فصل',
+              allLabel: 'بدون صف',
             ),
             const SizedBox(height: 12),
             FilledButton(onPressed: _save, child: const Text('حفظ الطلاب')),
@@ -558,7 +742,7 @@ class _ArchivePageState extends State<ArchivePage> {
                     final d = DateTime.parse(_days[i]);
                     return Container(
                       margin: const EdgeInsets.only(bottom: 10),
-                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                      decoration: cardDeco(),
                       child: ListTile(
                         leading: Container(
                           width: 44,
@@ -573,22 +757,119 @@ class _ArchivePageState extends State<ArchivePage> {
                           onSelected: (v) {
                             if (v == 'pdf') {
                               exportPdf(d, context);
+                            } else if (v == 'excel') {
+                              exportExcel(d, context);
                             } else {
                               exportCsv(d, context);
                             }
                           },
                           itemBuilder: (_) => const [
                             PopupMenuItem(value: 'pdf', child: Text('تصدير PDF')),
-                            PopupMenuItem(value: 'csv', child: Text('تصدير CSV / Excel')),
+                            PopupMenuItem(value: 'excel', child: Text('تصدير Excel')),
+                            PopupMenuItem(value: 'csv', child: Text('تصدير CSV')),
                           ],
                         ),
                         onTap: () => Navigator.push(
                           context,
-                          MaterialPageRoute(builder: (_) => AttendancePage(initialDay: d)),
+                          MaterialPageRoute(builder: (_) => AttendancePage(title: 'تحضير ${gregText(d)}', initialDay: d)),
                         ).then((_) => _load()),
                       ),
                     );
                   },
+                ),
+    );
+  }
+}
+
+// ======================= المهملات =======================
+class TrashPage extends StatefulWidget {
+  const TrashPage({super.key});
+  @override
+  State<TrashPage> createState() => _TrashPageState();
+}
+
+class _TrashPageState extends State<TrashPage> {
+  List<Map<String, Object?>> _items = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final items = await Db.I.trashItems();
+    if (!mounted) return;
+    setState(() {
+      _items = items;
+      _loading = false;
+    });
+  }
+
+  int _daysLeft(String ts) {
+    final left = 15 - DateTime.now().difference(DateTime.parse(ts)).inDays;
+    return left < 0 ? 0 : left;
+  }
+
+  Future<void> _restore(Map<String, Object?> it) async {
+    await Db.I.restoreItem(it['type'] as String, it['id'] as int);
+    if (mounted) snack(context, 'تمت الاستعادة');
+    _load();
+  }
+
+  Future<void> _forever(Map<String, Object?> it) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        content: const Text('سيتم الحذف نهائياً ولا يمكن التراجع عنه. هل تريد المتابعة؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف نهائي')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await Db.I.deleteForever(it['type'] as String, it['id'] as int);
+      _load();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: appBarOf('المهملات'),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _items.isEmpty
+              ? const Center(child: Text('المهملات فارغة'))
+              : ListView(
+                  padding: const EdgeInsets.all(12),
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: const Color(0xFFFFF7E6), borderRadius: BorderRadius.circular(14)),
+                      child: const Text('تُحذف العناصر نهائياً بعد 15 يوماً من نقلها إلى المهملات.'),
+                    ),
+                    const SizedBox(height: 10),
+                    for (final it in _items)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: cardDeco(),
+                        child: ListTile(
+                          leading: Icon(it['type'] == 'class' ? Icons.school : Icons.person,
+                              color: kPrimary),
+                          title: Text(it['name'] as String),
+                          subtitle: Text(it['type'] == 'class'
+                              ? 'صف • ${it['count']} طالب • متبقي ${_daysLeft(it['deleted_at'] as String)} يوم'
+                              : 'طالب${it['class_name'] != null ? ' • ${it['class_name']}' : ''} • متبقي ${_daysLeft(it['deleted_at'] as String)} يوم'),
+                          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                            IconButton(tooltip: 'استعادة', icon: const Icon(Icons.restore, color: Colors.green), onPressed: () => _restore(it)),
+                            IconButton(tooltip: 'حذف نهائي', icon: const Icon(Icons.delete_forever, color: Colors.red), onPressed: () => _forever(it)),
+                          ]),
+                        ),
+                      ),
+                  ],
                 ),
     );
   }
@@ -637,11 +918,12 @@ class _SettingsPageState extends State<SettingsPage> {
       snack(context, 'البريد الإلكتروني للمدرسة غير صحيح');
       return;
     }
+    final dial = countries.firstWhere((c) => c[0] == _iso, orElse: () => ['', '', '']).elementAt(2);
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('تأكيد حفظ بيانات المدرسة'),
-        content: Text('المدرسة: ${_name.text.trim()}\nالمعلم: ${_director.text.trim()}\nالهاتف: ${countries.firstWhere((c) => c[0] == _iso, orElse: () => ['', '', '']).elementAt(2)} ${_phone.text.trim()}\n\nهل تريد الحفظ؟'),
+        content: Text('المدرسة: ${_name.text.trim()}\nالمعلم: ${_director.text.trim()}\nالهاتف: $dial ${_phone.text.trim()}\n\nهل تريد الحفظ؟'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('مراجعة')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('تأكيد')),
@@ -659,7 +941,7 @@ class _SettingsPageState extends State<SettingsPage> {
     if (mounted) snack(context, 'تم حفظ بيانات المدرسة');
   }
 
-  Future<void> _whatsapp() async {
+  Future<void> _contact() async {
     final ok = await launchUrl(Uri.parse('https://wa.me/251925399360'), mode: LaunchMode.externalApplication);
     if (!ok && mounted) snack(context, 'تعذّر فتح واتساب');
   }
@@ -697,7 +979,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+                  decoration: cardDeco(),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -749,14 +1031,29 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                Container(
+                  decoration: cardDeco(),
+                  child: ListTile(
+                    leading: const Icon(Icons.delete_sweep_outlined, color: kPrimary),
+                    title: const Text('المهملات'),
+                    subtitle: const Text('استعادة أو حذف نهائي خلال 15 يوماً'),
+                    trailing: const Icon(Icons.chevron_left),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TrashPage())),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 OutlinedButton.icon(
-                  onPressed: _whatsapp,
+                  onPressed: _contact,
                   icon: const Icon(Icons.chat, color: Color(0xFF25D366)),
-                  label: const Text('تواصل مع المؤسس'),
+                  label: const Text('اتصل بنا للاستفسارات'),
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size.fromHeight(50),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
+                ),
+                const SizedBox(height: 24),
+                const Center(
+                  child: Text('إصدار التطبيق: $kAppVersion', style: TextStyle(color: Colors.grey, fontSize: 12)),
                 ),
               ],
             ),

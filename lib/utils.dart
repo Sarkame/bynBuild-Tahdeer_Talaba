@@ -94,3 +94,5 @@ String phoneLine(Map<String, Object?> s) {
 
 void snack(BuildContext context, String msg) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+
+const kAppVersion = '1.2.0';

@@ -8,9 +8,9 @@ import 'package:share_plus/share_plus.dart';
 import 'db.dart';
 import 'utils.dart';
 
-Future<void> exportPdf(DateTime day, BuildContext context) async {
+Future<void> exportPdf(DateTime day, BuildContext context, {int? classId, String? className}) async {
   try {
-    final rows = await Db.I.dayReport(dayKey(day));
+    final rows = await Db.I.dayReport(dayKey(day), classId: classId);
     if (rows.isEmpty) {
       if (context.mounted) snack(context, 'لا توجد بيانات تحضير لهذا اليوم');
       return;
@@ -44,7 +44,7 @@ Future<void> exportPdf(DateTime day, BuildContext context) async {
               SizedBox(height: 8),
               Text('اسم المدرسة: ${school['name'] ?? '-'}'),
               Text('اسم المعلم: ${school['director'] ?? '-'}'),
-              Text('رقم المعلم: ${phoneLine(school)}'),
+              if (className != null) Text('الصف: $className'),
               Text('التاريخ الهجري: ${hijriText(day)}'),
               Text('التاريخ الميلادي: ${gregText(day)}'),
               SizedBox(height: 12),
@@ -74,11 +74,62 @@ Future<void> exportPdf(DateTime day, BuildContext context) async {
   }
 }
 
+String _h(Object? v) => (v ?? '').toString().replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+const _statusBg = {1: '#DCFCE7', 2: '#FEE2E2', 3: '#DBEAFE', 4: '#FEF3C7'};
+const _statusFg = {1: '#166534', 2: '#991B1B', 3: '#1E40AF', 4: '#92400E'};
+
+/// Excel يفتح جدول HTML بتنسيق الألوان والاتجاه العربي من اليمين.
+Future<void> exportExcel(DateTime day, BuildContext context, {int? classId, String? className}) async {
+  try {
+    final rows = await Db.I.dayReport(dayKey(day), classId: classId);
+    if (rows.isEmpty) {
+      if (context.mounted) snack(context, 'لا توجد بيانات تحضير لهذا اليوم');
+      return;
+    }
+    final school = await Db.I.getSchool();
+    final sb = StringBuffer()
+      ..write('<html xmlns:o="urn:schemas-microsoft-com:office:office" '
+          'xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">')
+      ..write('<head><meta charset="utf-8"><!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets>'
+          '<x:ExcelWorksheet><x:Name>التحضير</x:Name><x:WorksheetOptions><x:DisplayRightToLeft/>'
+          '</x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]--></head>')
+      ..write('<body dir="rtl"><table border="1" style="border-collapse:collapse;font-family:Arial;">')
+      ..write('<tr><td colspan="4" style="font-size:16px;font-weight:bold;background:#4F46E5;color:#FFFFFF;">تقرير الحضور</td></tr>')
+      ..write('<tr><td colspan="4">اسم المدرسة: ${_h(school['name'])}</td></tr>')
+      ..write('<tr><td colspan="4">اسم المعلم: ${_h(school['director'])}</td></tr>');
+    if (className != null) sb.write('<tr><td colspan="4">الصف: ${_h(className)}</td></tr>');
+    sb
+      ..write('<tr><td colspan="4">التاريخ الهجري: ${_h(hijriText(day))} | الميلادي: ${_h(gregText(day))}</td></tr>')
+      ..write('<tr style="background:#EEF0FF;font-weight:bold;"><td align="center">م</td>'
+          '<td align="center">اسم الطالب</td><td align="center">الفصل</td><td align="center">الحالة</td></tr>');
+    for (var i = 0; i < rows.length; i++) {
+      final st = rows[i]['status'] as int;
+      sb.write('<tr><td align="center">${i + 1}</td>'
+          '<td>${_h(rows[i]['name'])}</td>'
+          '<td>${_h(rows[i]['class_name'] ?? '-')}</td>'
+          '<td align="center" style="background:${_statusBg[st] ?? '#FFFFFF'};'
+          'color:${_statusFg[st] ?? '#000000'};font-weight:bold;">${_h(statusLabels[st])}</td></tr>');
+    }
+    sb.write('</table></body></html>');
+
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/attendance_${dayKey(day)}.xls');
+    await file.writeAsString(sb.toString());
+    await Share.shareXFiles(
+      [XFile(file.path, mimeType: 'application/vnd.ms-excel')],
+      subject: 'تقرير الحضور ${gregText(day)}',
+    );
+  } catch (e) {
+    if (context.mounted) snack(context, 'تعذّر إنشاء ملف Excel');
+  }
+}
+
 String _csv(Object? v) => '"${(v ?? '').toString().replaceAll('"', '""')}"';
 
-Future<void> exportCsv(DateTime day, BuildContext context) async {
+Future<void> exportCsv(DateTime day, BuildContext context, {int? classId}) async {
   try {
-    final rows = await Db.I.dayReport(dayKey(day));
+    final rows = await Db.I.dayReport(dayKey(day), classId: classId);
     if (rows.isEmpty) {
       if (context.mounted) snack(context, 'لا توجد بيانات تحضير لهذا اليوم');
       return;

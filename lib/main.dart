@@ -73,6 +73,7 @@ class _RootState extends State<Root> {
   }
 
   Future<void> _load() async {
+    await Db.I.purgeExpired();
     final e = await Db.I.session();
     if (!mounted) return;
     setState(() {
@@ -369,7 +370,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final pages = <Widget>[
-      const AttendancePage(),
+      const HomePage(),
       const StudentsPage(),
       const ArchivePage(),
       SettingsPage(email: widget.email, onLogout: widget.onLogout),
