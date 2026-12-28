@@ -41,6 +41,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  Map<String, Object?>? _user;
   List<Map<String, Object?>> _classes = [];
   List<Map<String, Object?>> _students = [];
   bool _loading = true;
@@ -54,10 +55,12 @@ class _HomePageState extends State<HomePage> {
   Future<void> _load() async {
     final c = await Db.I.classes();
     final s = await Db.I.students();
+    final u = await Db.I.currentUser();
     if (!mounted) return;
     setState(() {
       _classes = c;
       _students = s;
+      _user = u;
       _loading = false;
     });
   }
@@ -75,6 +78,27 @@ class _HomePageState extends State<HomePage> {
         .toList();
     if (names.isEmpty) return '$count طالب';
     return '$count طالب: ${names.join('، ')}${count > 3 ? '...' : ''}';
+  }
+
+  Widget _welcomeCard() {
+    final dn = (_user?['display_name'] as String?)?.trim() ?? '';
+    final full = (_user?['full_name'] as String?)?.trim() ?? '';
+    final shown = dn.isNotEmpty ? dn : (full.isNotEmpty ? full.split(RegExp(r'\s+')).first : '');
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(gradient: kGradient, borderRadius: BorderRadius.circular(20)),
+      child: Row(children: [
+        const Icon(Icons.waving_hand, color: Colors.amberAccent, size: 30),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(shown.isEmpty ? 'مرحباً بك' : 'مرحباً بك يا $shown',
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 20)),
+            const Text('ابدأ تحضير طلابك بسهولة', style: TextStyle(color: Colors.white70)),
+          ]),
+        ),
+      ]),
+    );
   }
 
   int _countOf(int? classId) => _students.where((s) => classId == null || s['class_id'] == classId).length;
@@ -121,7 +145,7 @@ class _HomePageState extends State<HomePage> {
               onRefresh: _load,
               child: ListView(
                 padding: const EdgeInsets.all(12),
-                children: [
+                children: [ _welcomeCard(), const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(gradient: kGradient, borderRadius: BorderRadius.circular(20)),
@@ -131,8 +155,6 @@ class _HomePageState extends State<HomePage> {
                       Text(gregText(today), style: const TextStyle(color: Colors.white70)),
                     ]),
                   ),
-                  const SizedBox(height: 16),
-                  telegramCard(context),
                   const SizedBox(height: 16),
                   const Text('اختر الصف لتحضير طلابه', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                   const SizedBox(height: 10),
@@ -592,22 +614,17 @@ class _ClassesSheetState extends State<_ClassesSheet> {
     });
   }
 
-  Future<void> _add() async {
-    final name = _ctrl.text.trim();
-    if (name.isEmpty) return;
-    final ok = await Db.I.addClass(name);
+  Future<void> _create(String name) async {
+    final n = name.trim();
+    if (n.isEmpty) return;
+    final ok = await Db.I.addClass(n);
+    if (!mounted) return;
     if (!ok) {
-      if (mounted) snack(context, 'اسم الصف موجود أو في المهملات');
+      snack(context, '"$n" موجود أو في المهملات');
       return;
     }
     _ctrl.clear();
     _load();
-  }
-
-  Future<void> _quick(String name) async {
-    final ok = await Db.I.addClass(name);
-    if (!ok && mounted) snack(context, '$name موجود مسبقاً');
-    if (ok) _load();
   }
 
   Future<void> _remove(int id, String name) async {
@@ -637,40 +654,49 @@ class _ClassesSheetState extends State<_ClassesSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('إدارة الصفوف', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 10),
-            Row(children: [
-              Expanded(child: TextField(controller: _ctrl, decoration: const InputDecoration(hintText: 'اسم الصف الجديد'))),
-              const SizedBox(width: 8),
-              FilledButton(onPressed: _add, child: const Text('إضافة')),
-            ]),
-            const SizedBox(height: 10),
+            Text('إنشاء الصفوف', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
             const Text('إنشاء سريع', style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: [for (final g in presetGrades) ActionChip(label: Text(g), onPressed: () => _quick(g))],
+              children: [for (final g in presetGrades) ActionChip(label: Text(g), onPressed: () => _create(g))],
             ),
-            const SizedBox(height: 10),
-            if (_classes.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('لا توجد صفوف')),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 350),
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final c in _classes)
-                    ListTile(
-                      leading: const Icon(Icons.class_outlined),
-                      title: Text(c['name'] as String),
-                      subtitle: Text('${_counts[c['id'] as int] ?? 0} طالب'),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline, color: Colors.red),
-                        onPressed: () => _remove(c['id'] as int, c['name'] as String),
-                      ),
-                    ),
-                ],
+            const SizedBox(height: 16),
+            const Text('صف خاص باسم', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _ctrl,
+                  decoration: const InputDecoration(hintText: 'مثال: صف الموهوبين'),
+                ),
               ),
+              const SizedBox(width: 8),
+              FilledButton(onPressed: () => _create(_ctrl.text), child: const Text('إنشاء')),
+            ]),
+            const SizedBox(height: 16),
+            const Text('الصفوف الحالية', style: TextStyle(fontWeight: FontWeight.bold)),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 260),
+              child: _classes.isEmpty
+                  ? const Padding(padding: EdgeInsets.all(12), child: Text('لا توجد صفوف بعد'))
+                  : ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final c in _classes)
+                          ListTile(
+                            leading: const Icon(Icons.class_outlined),
+                            title: Text(c['name'] as String),
+                            subtitle: Text('${_counts[c['id'] as int] ?? 0} طالب'),
+                            trailing: IconButton(
+                              icon: const Icon(Icons.delete_outline, color: Colors.red),
+                              onPressed: () => _remove(c['id'] as int, c['name'] as String),
+                            ),
+                          ),
+                      ],
+                    ),
             ),
           ],
         ),
@@ -979,6 +1005,28 @@ class _SettingsPageState extends State<SettingsPage> {
     if (mounted) snack(context, 'تم حفظ بيانات المدرسة');
   }
 
+  Widget _profileTile(BuildContext context) => Container(
+        decoration: cardDeco(),
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          leading: Container(
+            width: 46,
+            height: 46,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(gradient: kGradient, shape: BoxShape.circle),
+            child: Text(_userName.isEmpty ? '?' : _userName.substring(0, 1),
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+          ),
+          title: Text(_userName.isEmpty ? 'الملف الشخصي' : _userName, style: const TextStyle(fontWeight: FontWeight.bold)),
+          subtitle: const Text('تعديل البيانات وكلمة المرور'),
+          trailing: const Icon(Icons.chevron_left),
+          onTap: () async {
+            await Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfilePage()));
+            _load();
+          },
+        ),
+      );
+
   Future<void> _contact() async {
     final ok = await launchUrl(Uri.parse('https://wa.me/251925399360'), mode: LaunchMode.externalApplication);
     if (!ok && mounted) snack(context, 'تعذّر فتح واتساب');
@@ -994,6 +1042,8 @@ class _SettingsPageState extends State<SettingsPage> {
           : ListView(
               padding: const EdgeInsets.all(12),
               children: [
+                _profileTile(context),
+                const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(gradient: kGradient, borderRadius: BorderRadius.circular(18)),
@@ -1143,4 +1193,192 @@ Future<void> openTelegram(BuildContext context) async {
   }
   final ok = await launchUrl(Uri.parse(kTelegramUrl), mode: LaunchMode.externalApplication);
   if (!ok && context.mounted) snack(context, 'تعذّر فتح تيليجرام');
+}
+
+
+// ======================= الملف الشخصي =======================
+class ProfilePage extends StatefulWidget {
+  const ProfilePage({super.key});
+  @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  final _form = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _display = TextEditingController();
+  final _phone = TextEditingController();
+  final _oldPass = TextEditingController();
+  final _newPass = TextEditingController();
+  String _email = '';
+  String _iso = 'ET';
+  String _provider = 'password';
+  bool _loading = true;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final u = await Db.I.currentUser();
+    if (!mounted) return;
+    setState(() {
+      _email = (u?['email'] as String?) ?? '';
+      _name.text = (u?['full_name'] as String?) ?? '';
+      _display.text = (u?['display_name'] as String?) ?? '';
+      _phone.text = (u?['phone'] as String?) ?? '';
+      _iso = (u?['dial_iso'] as String?) ?? 'ET';
+      _provider = (u?['provider'] as String?) ?? 'password';
+      _loading = false;
+    });
+  }
+
+  Future<void> _saveProfile() async {
+    if (!_form.currentState!.validate()) return;
+    setState(() => _saving = true);
+    await Db.I.updateProfile(
+      name: _name.text,
+      displayName: _display.text,
+      phone: _phone.text,
+      dialIso: _iso,
+    );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    snack(context, 'تم حفظ الملف الشخصي');
+  }
+
+  Future<void> _changePassword() async {
+    if (_newPass.text.length < 6) {
+      snack(context, 'كلمة المرور الجديدة 6 أحرف على الأقل');
+      return;
+    }
+    final ok = await Db.I.changePassword(_oldPass.text, _newPass.text);
+    if (!mounted) return;
+    if (ok) {
+      _oldPass.clear();
+      _newPass.clear();
+      snack(context, 'تم تغيير كلمة المرور');
+    } else {
+      snack(context, 'كلمة المرور الحالية غير صحيحة');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final countryList = sortedCountries();
+    return Scaffold(
+      appBar: appBarOf('الملف الشخصي'),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: cardDeco(),
+                  child: Form(
+                    key: _form,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextFormField(
+                          controller: _name,
+                          decoration: const InputDecoration(labelText: 'الاسم الثلاثي'),
+                          validator: (v) => (v ?? '').trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).length >= 3
+                              ? null
+                              : 'اكتب الاسم الثلاثي',
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _display,
+                          decoration: const InputDecoration(
+                            labelText: 'الاسم الذي يظهر في الترحيب',
+                            hintText: 'مثال: أستاذ أحمد',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        InputDecorator(
+                          decoration: const InputDecoration(labelText: 'البريد الإلكتروني'),
+                          child: Text(_email),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(children: [
+                          Expanded(
+                            flex: 5,
+                            child: DropdownButtonFormField<String>(
+                              value: _iso,
+                              isExpanded: true,
+                              decoration: const InputDecoration(labelText: 'مفتاح الدولة'),
+                              items: countryList
+                                  .map((c) => DropdownMenuItem<String>(
+                                        value: c[0],
+                                        child: Text('${c[1]} (${c[2]})', overflow: TextOverflow.ellipsis),
+                                      ))
+                                  .toList(),
+                              onChanged: (v) => setState(() => _iso = v ?? 'ET'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 4,
+                            child: TextFormField(
+                              controller: _phone,
+                              keyboardType: TextInputType.phone,
+                              decoration: const InputDecoration(labelText: 'رقم الهاتف'),
+                            ),
+                          ),
+                        ]),
+                        const SizedBox(height: 16),
+                        FilledButton.icon(
+                          onPressed: _saving ? null : _saveProfile,
+                          icon: const Icon(Icons.save_outlined),
+                          label: const Text('حفظ التعديلات'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                if (_provider == 'password')
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: cardDeco(),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text('تغيير كلمة المرور', style: TextStyle(fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _oldPass,
+                          obscureText: true,
+                          decoration: const InputDecoration(labelText: 'كلمة المرور الحالية'),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _newPass,
+                          obscureText: true,
+                          decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة'),
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton(
+                          onPressed: _changePassword,
+                          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                          child: const Text('تغيير كلمة المرور'),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: cardDeco(),
+                    child: const Text('حسابك مرتبط بحساب Google، ولا توجد كلمة مرور لتغييرها.'),
+                  ),
+              ],
+            ),
+    );
+  }
 }

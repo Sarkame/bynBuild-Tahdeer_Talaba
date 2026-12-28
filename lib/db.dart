@@ -12,10 +12,10 @@ class Db {
   Future<Database> get _db async {
     _database ??= await openDatabase(
       join(await getDatabasesPath(), 'tahdeer_v2.db'),
-      version: 2,
+      version: 3,
       onConfigure: (d) async => d.execute('PRAGMA foreign_keys = ON'),
       onCreate: (d, _) async {
-        await d.execute('CREATE TABLE users(id INTEGER PRIMARY KEY AUTOINCREMENT, full_name TEXT, email TEXT UNIQUE NOT NULL, phone TEXT, dial_iso TEXT, password_hash TEXT, salt TEXT, provider TEXT NOT NULL)');
+        await d.execute('CREATE TABLE users(id INTEGER PRIMARY KEY AUTOINCREMENT, display_name TEXT, full_name TEXT, email TEXT UNIQUE NOT NULL, phone TEXT, dial_iso TEXT, password_hash TEXT, salt TEXT, provider TEXT NOT NULL)');
         await d.execute('CREATE TABLE school(id INTEGER PRIMARY KEY CHECK(id = 1), name TEXT, director TEXT, email TEXT, phone TEXT, dial_iso TEXT)');
         await d.execute('CREATE TABLE classes(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, deleted_at TEXT)');
         await d.execute('CREATE TABLE students(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, class_id INTEGER, deleted_at TEXT, FOREIGN KEY(class_id) REFERENCES classes(id) ON DELETE SET NULL)');
@@ -23,6 +23,7 @@ class Db {
         await d.execute('CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT)');
       },
       onUpgrade: (d, oldV, _) async {
+        if (oldV < 3) await d.execute('ALTER TABLE users ADD COLUMN display_name TEXT');
         if (oldV < 2) {
           await d.execute('ALTER TABLE classes ADD COLUMN deleted_at TEXT');
           await d.execute('ALTER TABLE students ADD COLUMN deleted_at TEXT');
@@ -68,6 +69,7 @@ class Db {
     final salt = _newSalt();
     await d.insert('users', {
       'full_name': name.trim(),
+      'display_name': name.trim().split(RegExp(r'\s+')).first,
       'email': mail,
       'phone': _digits(phone),
       'dial_iso': dialIso,
@@ -93,7 +95,7 @@ class Db {
     final mail = email.trim().toLowerCase();
     final rows = await d.query('users', where: 'email = ?', whereArgs: [mail]);
     if (rows.isEmpty) {
-      await d.insert('users', {'full_name': name, 'email': mail, 'provider': 'google'});
+      await d.insert('users', {'full_name': name, 'email': mail, 'provider': 'google', 'display_name': name.trim().split(RegExp(r'\s+')).first});
     }
     await setSetting('session', mail);
   }
@@ -107,6 +109,42 @@ class Db {
     if (given.isEmpty || _digits((r['phone'] as String?) ?? '') != given) return false;
     final salt = _newSalt();
     await d.update('users', {'password_hash': _hash(salt, newPassword), 'salt': salt, 'provider': 'password'},
+        where: 'id = ?', whereArgs: [r['id']]);
+    return true;
+  }
+
+  Future<void> updateProfile({
+    required String name,
+    required String displayName,
+    required String phone,
+    required String dialIso,
+  }) async {
+    final e = await session();
+    if (e == null) return;
+    final first = name.trim().split(RegExp(r'\s+')).first;
+    await (await _db).update(
+      'users',
+      {
+        'full_name': name.trim(),
+        'display_name': displayName.trim().isEmpty ? first : displayName.trim(),
+        'phone': _digits(phone),
+        'dial_iso': dialIso,
+      },
+      where: 'email = ?',
+      whereArgs: [e],
+    );
+  }
+
+  Future<bool> changePassword(String oldPw, String newPw) async {
+    final e = await session();
+    if (e == null) return false;
+    final db = await _db;
+    final rows = await db.query('users', where: 'email = ?', whereArgs: [e]);
+    if (rows.isEmpty || rows.first['password_hash'] == null) return false;
+    final r = rows.first;
+    if (_hash(r['salt'] as String, oldPw) != r['password_hash']) return false;
+    final salt = _newSalt();
+    await db.update('users', {'password_hash': _hash(salt, newPw), 'salt': salt},
         where: 'id = ?', whereArgs: [r['id']]);
     return true;
   }

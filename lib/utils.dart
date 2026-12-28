@@ -95,7 +95,7 @@ String phoneLine(Map<String, Object?> s) {
 void snack(BuildContext context, String msg) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
 
-const kAppVersion = '1.3.0';
+const kAppVersion = '1.4.0';
 
 // أدخل رابط قناتك على تيليجرام هنا، مثال: https://t.me/اسم_القناة
 const kTelegramUrl = 'https://t.me/mymanhalofficial';
