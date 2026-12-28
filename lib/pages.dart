@@ -62,6 +62,21 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  Future<void> _createClass() async {
+    await showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (_) => const _ClassesSheet());
+    _load();
+  }
+
+  String _preview(int? classId, int count) {
+    final names = _students
+        .where((s) => classId == null || s['class_id'] == classId)
+        .map((s) => s['name'] as String)
+        .take(3)
+        .toList();
+    if (names.isEmpty) return '$count طالب';
+    return '$count طالب: ${names.join('، ')}${count > 3 ? '...' : ''}';
+  }
+
   int _countOf(int? classId) => _students.where((s) => classId == null || s['class_id'] == classId).length;
 
   void _open(int? classId, String title) => Navigator.push(
@@ -81,7 +96,7 @@ class _HomePageState extends State<HomePage> {
             child: Icon(id == null ? Icons.groups : Icons.school, color: Colors.white),
           ),
           title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          subtitle: Text('$count طالب'),
+          subtitle: Text(_preview(id, count)),
           trailing: const Icon(Icons.chevron_left),
           onTap: () => _open(id, title),
         ),
@@ -93,6 +108,13 @@ class _HomePageState extends State<HomePage> {
     final today = DateTime(now.year, now.month, now.day);
     return Scaffold(
       appBar: appBarOf('الرئيسية'),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: kPrimary,
+        foregroundColor: Colors.white,
+        onPressed: _createClass,
+        icon: const Icon(Icons.add),
+        label: const Text('إنشاء صف'),
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -109,6 +131,8 @@ class _HomePageState extends State<HomePage> {
                       Text(gregText(today), style: const TextStyle(color: Colors.white70)),
                     ]),
                   ),
+                  const SizedBox(height: 16),
+                  telegramCard(context),
                   const SizedBox(height: 16),
                   const Text('اختر الصف لتحضير طلابه', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                   const SizedBox(height: 10),
@@ -580,6 +604,12 @@ class _ClassesSheetState extends State<_ClassesSheet> {
     _load();
   }
 
+  Future<void> _quick(String name) async {
+    final ok = await Db.I.addClass(name);
+    if (!ok && mounted) snack(context, '$name موجود مسبقاً');
+    if (ok) _load();
+  }
+
   Future<void> _remove(int id, String name) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -614,6 +644,14 @@ class _ClassesSheetState extends State<_ClassesSheet> {
               const SizedBox(width: 8),
               FilledButton(onPressed: _add, child: const Text('إضافة')),
             ]),
+            const SizedBox(height: 10),
+            const Text('إنشاء سريع', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [for (final g in presetGrades) ActionChip(label: Text(g), onPressed: () => _quick(g))],
+            ),
             const SizedBox(height: 10),
             if (_classes.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('لا توجد صفوف')),
             ConstrainedBox(
@@ -1052,6 +1090,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
                 const SizedBox(height: 24),
+                telegramCard(context),
+                const SizedBox(height: 12),
                 const Center(
                   child: Text('إصدار التطبيق: $kAppVersion', style: TextStyle(color: Colors.grey, fontSize: 12)),
                 ),
@@ -1059,4 +1099,48 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
     );
   }
+}
+
+
+// ======================= تيليجرام =======================
+Widget telegramCard(BuildContext context) => InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: () => openTelegram(context),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [Color(0xFF2AABEE), Color(0xFF229ED9)]),
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [BoxShadow(color: const Color(0xFF229ED9).withOpacity(0.3), blurRadius: 12, offset: const Offset(0, 6))],
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: const BoxDecoration(color: Colors.white24, shape: BoxShape.circle),
+              child: const Icon(Icons.send_rounded, color: Colors.white),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('انضم إلى قناتنا على تيليجرام', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                  Text('كل جديد في التطبيق والتحديثات', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_left, color: Colors.white),
+          ],
+        ),
+      ),
+    );
+
+Future<void> openTelegram(BuildContext context) async {
+  if (kTelegramUrl.isEmpty) {
+    snack(context, 'رابط القناة لم يُضف بعد');
+    return;
+  }
+  final ok = await launchUrl(Uri.parse(kTelegramUrl), mode: LaunchMode.externalApplication);
+  if (!ok && context.mounted) snack(context, 'تعذّر فتح تيليجرام');
 }
