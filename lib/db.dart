@@ -11,11 +11,11 @@ class Db {
 
   Future<Database> get _db async {
     _database ??= await openDatabase(
-      join(await getDatabasesPath(), 'tahdeer.db'),
+      join(await getDatabasesPath(), 'tahdeer_v2.db'),
       version: 1,
       onConfigure: (d) async => d.execute('PRAGMA foreign_keys = ON'),
       onCreate: (d, _) async {
-        await d.execute('CREATE TABLE users(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, salt TEXT NOT NULL)');
+        await d.execute('CREATE TABLE users(id INTEGER PRIMARY KEY AUTOINCREMENT, full_name TEXT, email TEXT UNIQUE NOT NULL, phone TEXT, dial_iso TEXT, password_hash TEXT, salt TEXT, provider TEXT NOT NULL)');
         await d.execute('CREATE TABLE school(id INTEGER PRIMARY KEY CHECK(id = 1), name TEXT, director TEXT, email TEXT, phone TEXT, dial_iso TEXT)');
         await d.execute('CREATE TABLE classes(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL)');
         await d.execute('CREATE TABLE students(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, class_id INTEGER, FOREIGN KEY(class_id) REFERENCES classes(id) ON DELETE SET NULL)');
@@ -26,8 +26,9 @@ class Db {
     return _database!;
   }
 
-  String _hash(String salt, String pw) =>
-      sha256.convert(utf8.encode('$salt:$pw')).toString();
+  String _hash(String salt, String pw) => sha256.convert(utf8.encode('$salt:$pw')).toString();
+  String _digits(String s) => s.replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^0+'), '');
+  String _newSalt() => base64Url.encode(List<int>.generate(16, (_) => Random.secure().nextInt(256)));
 
   // ---------- Settings / session ----------
   Future<String?> getSetting(String k) async {
@@ -46,30 +47,70 @@ class Db {
 
   Future<String?> session() => getSetting('session');
 
-  // ---------- Auth ----------
-  Future<bool> register(String email, String password) async {
+  // ---------- Accounts ----------
+  Future<String?> register({
+    required String name,
+    required String email,
+    required String phone,
+    required String dialIso,
+    required String password,
+  }) async {
     final d = await _db;
-    final salt = base64Url.encode(List<int>.generate(16, (_) => Random.secure().nextInt(256)));
-    try {
-      await d.insert('users', {
-        'email': email.toLowerCase(),
-        'password_hash': _hash(salt, password),
-        'salt': salt,
-      });
-      await setSetting('session', email.toLowerCase());
-      return true;
-    } catch (_) {
-      return false;
-    }
+    final mail = email.trim().toLowerCase();
+    final exists = await d.query('users', where: 'email = ?', whereArgs: [mail]);
+    if (exists.isNotEmpty) return 'هذا البريد مسجل مسبقاً';
+    final salt = _newSalt();
+    await d.insert('users', {
+      'full_name': name.trim(),
+      'email': mail,
+      'phone': _digits(phone),
+      'dial_iso': dialIso,
+      'password_hash': _hash(salt, password),
+      'salt': salt,
+      'provider': 'password',
+    });
+    await setSetting('session', mail);
+    return null;
   }
 
   Future<bool> login(String email, String password) async {
-    final rows = await (await _db).query('users', where: 'email = ?', whereArgs: [email.toLowerCase()]);
-    if (rows.isEmpty) return false;
+    final rows = await (await _db).query('users', where: 'email = ?', whereArgs: [email.trim().toLowerCase()]);
+    if (rows.isEmpty || rows.first['password_hash'] == null) return false;
     final r = rows.first;
     if (_hash(r['salt'] as String, password) != r['password_hash']) return false;
-    await setSetting('session', email.toLowerCase());
+    await setSetting('session', r['email'] as String);
     return true;
+  }
+
+  Future<void> loginWithGoogle(String email, String name) async {
+    final d = await _db;
+    final mail = email.trim().toLowerCase();
+    final rows = await d.query('users', where: 'email = ?', whereArgs: [mail]);
+    if (rows.isEmpty) {
+      await d.insert('users', {'full_name': name, 'email': mail, 'provider': 'google'});
+    }
+    await setSetting('session', mail);
+  }
+
+  /// استعادة كلمة المرور: تتطلب مطابقة البريد ورقم الهاتف المسجلين عند إنشاء الحساب.
+  Future<bool> resetPassword(String email, String phone, String newPassword) async {
+    final d = await _db;
+    final rows = await d.query('users', where: 'email = ?', whereArgs: [email.trim().toLowerCase()]);
+    if (rows.isEmpty) return false;
+    final r = rows.first;
+    final given = _digits(phone);
+    if (given.isEmpty || _digits((r['phone'] as String?) ?? '') != given) return false;
+    final salt = _newSalt();
+    await d.update('users', {'password_hash': _hash(salt, newPassword), 'salt': salt, 'provider': 'password'},
+        where: 'id = ?', whereArgs: [r['id']]);
+    return true;
+  }
+
+  Future<Map<String, Object?>?> currentUser() async {
+    final e = await session();
+    if (e == null) return null;
+    final r = await (await _db).query('users', where: 'email = ?', whereArgs: [e]);
+    return r.isEmpty ? null : r.first;
   }
 
   // ---------- School ----------

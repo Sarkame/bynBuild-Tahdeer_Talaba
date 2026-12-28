@@ -20,13 +20,14 @@ Future<void> exportPdf(DateTime day, BuildContext context) async {
     final bold = await PdfGoogleFonts.cairoBold();
     final doc = Document(theme: ThemeData.withFont(base: font, bold: bold));
 
+    // الأعمدة من اليسار إلى اليمين: الحالة، الفصل، اسم الطالب، ثم الرقم في أقصى اليمين
     final data = <List<String>>[
       for (var i = 0; i < rows.length; i++)
         [
-          '${i + 1}',
-          rows[i]['name'] as String,
-          (rows[i]['class_name'] as String?) ?? '-',
           statusLabels[rows[i]['status'] as int] ?? '-',
+          (rows[i]['class_name'] as String?) ?? '-',
+          rows[i]['name'] as String,
+          '${i + 1}',
         ],
     ];
 
@@ -37,23 +38,22 @@ Future<void> exportPdf(DateTime day, BuildContext context) async {
         Directionality(
           textDirection: TextDirection.rtl,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text('تقرير الحضور', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-              SizedBox(height: 6),
-              Text('المدرسة: ${school['name'] ?? '-'}'),
-              Text('المدير: ${school['director'] ?? '-'}'),
-              Text('الهاتف: ${phoneLine(school)}'),
-              Text('البريد: ${school['email'] ?? '-'}'),
+              SizedBox(height: 8),
+              Text('اسم المدرسة: ${school['name'] ?? '-'}'),
+              Text('اسم المعلم: ${school['director'] ?? '-'}'),
+              Text('رقم المعلم: ${phoneLine(school)}'),
               Text('التاريخ الهجري: ${hijriText(day)}'),
               Text('التاريخ الميلادي: ${gregText(day)}'),
               SizedBox(height: 12),
               TableHelper.fromTextArray(
-                headers: ['م', 'اسم الطالب', 'الفصل', 'الحالة'],
+                headers: ['الحالة', 'الفصل', 'اسم الطالب', 'م'],
                 data: data,
                 headerStyle: TextStyle(fontWeight: FontWeight.bold),
                 headerDecoration: const BoxDecoration(color: PdfColors.grey300),
-                cellAlignment: Alignment.centerRight,
+                cellAlignment: Alignment.center,
                 cellPadding: const EdgeInsets.all(6),
               ),
             ],
@@ -83,7 +83,7 @@ Future<void> exportCsv(DateTime day, BuildContext context) async {
       if (context.mounted) snack(context, 'لا توجد بيانات تحضير لهذا اليوم');
       return;
     }
-    final sb = StringBuffer('\uFEFF'); // BOM لدعم العربية في Excel
+    final sb = StringBuffer('\uFEFF');
     sb.writeln('م,اسم الطالب,الفصل,الحالة,التاريخ الهجري,التاريخ الميلادي');
     for (var i = 0; i < rows.length; i++) {
       sb.writeln([
