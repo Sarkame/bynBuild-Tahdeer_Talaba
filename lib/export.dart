@@ -91,8 +91,8 @@ Future<File> _buildPdf(DateTime day, List<Map<String, Object?>> rows, String? cl
       _ar('اسم المدرسة: ${school['name'] ?? '-'}', textAlign: TextAlign.right),
       _ar('اسم المعلم: ${school['director'] ?? '-'}', textAlign: TextAlign.right),
       if (className != null) _ar('الصف: $className', textAlign: TextAlign.right),
-      _ar('التاريخ الهجري: ${hijri_ar(day)}', textAlign: TextAlign.right),
-      _ar('التاريخ الميلادي: ${greg_ar(day)}', textAlign: TextAlign.right),
+      _ar('التاريخ الهجري: ${hijriText(day)}', textAlign: TextAlign.right),
+      _ar('التاريخ الميلادي: ${gregText(day)}', textAlign: TextAlign.right),
       SizedBox(height: 12),
     ],
   );
@@ -133,7 +133,7 @@ Future<void> exportPdf(DateTime day, BuildContext context, {int? classId, String
     );
     await Share.shareXFiles(
       [XFile(file.path, mimeType: 'application/pdf')],
-      subject: 'تقرير الحضور ${greg_ar(day)}',
+      subject: 'تقرير الحضور ${gregText(day)}',
     );
   } catch (e) {
     if (context.mounted) snack(context, 'تعذّر إنشاء PDF. تأكد من الإنترنت لأول مرة لتحميل الخط');
