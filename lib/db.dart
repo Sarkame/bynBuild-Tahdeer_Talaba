@@ -261,6 +261,10 @@ class Db {
       'students', {'deleted_at': DateTime.now().toIso8601String()},
       where: 'id = ?', whereArgs: [id]);
 
+  Future<void> renameStudent(int id, String name) async {
+    await (await _db).update('students', {'name': name.trim()}, where: 'id = ?', whereArgs: [id]);
+  }
+
   // ---------- Trash ----------
   Future<List<Map<String, Object?>>> trashItems() async {
     final d = await _db;

@@ -95,7 +95,7 @@ String phoneLine(Map<String, Object?> s) {
 void snack(BuildContext context, String msg) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
 
-const kAppVersion = '1.5.0';
+const kAppVersion = '1.5.1';
 
 // أدخل رابط قناتك على تيليجرام هنا، مثال: https://t.me/اسم_القناة
 const kTelegramUrl = 'https://t.me/mymanhalofficial';
@@ -104,3 +104,27 @@ const presetGrades = [
   'الصف الأول', 'الصف الثاني', 'الصف الثالث', 'الصف الرابع', 'الصف الخامس', 'الصف السادس',
   'الصف السابع', 'الصف الثامن', 'الصف التاسع', 'الصف العاشر', 'الصف الحادي عشر', 'الصف الثاني عشر',
 ];
+
+/// يعرض نافذة انتظار أثناء تنفيذ مهمة ثقيلة، ثم يغلقها تلقائياً.
+Future<T> withProgress<T>(BuildContext context, String message, Future<T> Function() task) async {
+  final nav = Navigator.of(context, rootNavigator: true);
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => AlertDialog(
+      content: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const CircularProgressIndicator(),
+          const SizedBox(width: 16),
+          Flexible(child: Text(message)),
+        ],
+      ),
+    ),
+  );
+  try {
+    return await task();
+  } finally {
+    if (nav.canPop()) nav.pop();
+  }
+}

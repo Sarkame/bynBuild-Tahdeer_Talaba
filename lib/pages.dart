@@ -502,6 +502,28 @@ class _StudentsPageState extends State<StudentsPage> {
     if (ok == true) _load();
   }
 
+  Future<void> _edit(int id, String current) async {
+    final ctrl = TextEditingController(text: current);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('تعديل اسم الطالب'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'الاسم الصحيح'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, ctrl.text.trim()), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty || name == current) return;
+    await Db.I.renameStudent(id, name);
+    _load();
+  }
+
   Future<void> _delete(int id, String name) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -573,6 +595,7 @@ class _StudentsPageState extends State<StudentsPage> {
                                   child: Text('${i + 1}', style: const TextStyle(color: Colors.white)),
                                 ),
                                 title: Text(s['name'] as String),
+                                onTap: () => _edit(s['id'] as int, s['name'] as String),
                                 subtitle: Text((s['class_name'] as String?) ?? 'بدون صف'),
                                 trailing: IconButton(
                                   icon: const Icon(Icons.delete_outline, color: Colors.red),
