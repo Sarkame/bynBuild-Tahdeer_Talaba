@@ -379,43 +379,52 @@ class _AttendancePageState extends State<AttendancePage> {
     final cur = _status[id] ?? 0;
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
       decoration: cardDeco(),
-      child: Column(
+      child: Row(
         children: [
-          Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: const BoxDecoration(gradient: kGradient, shape: BoxShape.circle),
-                child: Text('${index + 1}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(s['name'] as String, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
-                    if (s['class_name'] != null)
-                      Text(s['class_name'] as String, style: TextStyle(color: Colors.grey[600], fontSize: 12)),
-                  ],
-                ),
-              ),
-            ],
+          Container(
+            width: 28,
+            height: 28,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(gradient: kGradient, shape: BoxShape.circle),
+            child: Text('${index + 1}',
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              for (final st in [1, 2, 3, 4])
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 3),
-                    child: _statusButton(id, st, cur == st),
-                  ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  s['name'] as String,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                 ),
-            ],
+                if (s['class_name'] != null)
+                  Text(s['class_name'] as String,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: Colors.grey[600], fontSize: 11)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          SizedBox(
+            width: 184,
+            child: Row(
+              children: [
+                for (final st in [1, 2, 3, 4])
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: _statusButton(id, st, cur == st),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ],
       ),
@@ -666,16 +675,20 @@ class _ClassesSheetState extends State<_ClassesSheet> {
             const SizedBox(height: 16),
             const Text('صف خاص باسم', style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            Row(children: [
-              Expanded(
-                child: TextField(
-                  controller: _ctrl,
-                  decoration: const InputDecoration(hintText: 'مثال: صف الموهوبين'),
-                ),
+            TextField(
+              controller: _ctrl,
+              decoration: const InputDecoration(hintText: 'اكتب اسم الصف، مثال: صف الموهوبين'),
+            ),
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              onPressed: () => _create(_ctrl.text),
+              icon: const Icon(Icons.add),
+              label: const Text('إنشاء صف جديد'),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFDC2626),
+                minimumSize: const Size.fromHeight(50),
               ),
-              const SizedBox(width: 8),
-              FilledButton(onPressed: () => _create(_ctrl.text), child: const Text('إنشاء')),
-            ]),
+            ),
             const SizedBox(height: 16),
             const Text('الصفوف الحالية', style: TextStyle(fontWeight: FontWeight.bold)),
             ConstrainedBox(
