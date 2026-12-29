@@ -18,6 +18,10 @@ Future<ThemeData> _pdfTheme() async {
   return ThemeData.withFont(base: _fontRegular!, bold: _fontBold!);
 }
 
+// نص عربي من اليمين إلى اليسار مع تشكيل الحروف بشكل صحيح
+Text _ar(String t, {TextAlign? textAlign, TextStyle? style}) =>
+    Text(t, textAlign: textAlign, style: style, textDirection: TextDirection.rtl);
+
 // ---------- PDF ----------
 // الأعمدة من اليسار إلى اليمين: الحالة، الفصل، اسم الطالب، ثم الرقم في أقصى اليمين
 final _columnWidths = <int, TableColumnWidth>{
@@ -29,7 +33,7 @@ final _columnWidths = <int, TableColumnWidth>{
 
 Widget _cell(String t, {bool bold = false, bool right = false}) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
-      child: Text(
+      child: _ar(
         t,
         textAlign: right ? TextAlign.right : TextAlign.center,
         style: TextStyle(fontSize: 11, fontWeight: bold ? FontWeight.bold : FontWeight.normal),
@@ -81,14 +85,14 @@ Future<File> _buildPdf(DateTime day, List<Map<String, Object?>> rows, String? cl
   final info = Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Text('تقرير التحضير',
+      _ar('تقرير التحضير',
           textAlign: TextAlign.right, style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
       SizedBox(height: 8),
-      Text('اسم المدرسة: ${school['name'] ?? '-'}', textAlign: TextAlign.right),
-      Text('اسم المعلم: ${school['director'] ?? '-'}', textAlign: TextAlign.right),
-      if (className != null) Text('الصف: $className', textAlign: TextAlign.right),
-      Text('التاريخ الهجري: ${hijriText(day)}', textAlign: TextAlign.right),
-      Text('التاريخ الميلادي: ${gregText(day)}', textAlign: TextAlign.right),
+      _ar('اسم المدرسة: ${school['name'] ?? '-'}', textAlign: TextAlign.right),
+      _ar('اسم المعلم: ${school['director'] ?? '-'}', textAlign: TextAlign.right),
+      if (className != null) _ar('الصف: $className', textAlign: TextAlign.right),
+      _ar('التاريخ الهجري: ${hijri_ar(day)}', textAlign: TextAlign.right),
+      _ar('التاريخ الميلادي: ${greg_ar(day)}', textAlign: TextAlign.right),
       SizedBox(height: 12),
     ],
   );
@@ -103,7 +107,7 @@ Future<File> _buildPdf(DateTime day, List<Map<String, Object?>> rows, String? cl
         : _headerTable(),
     footer: (c) => Align(
       alignment: Alignment.centerLeft,
-      child: Text('صفحة ${c.pageNumber}', style: TextStyle(fontSize: 9)),
+      child: _ar('صفحة ${c.pageNumber}', style: TextStyle(fontSize: 9)),
     ),
     build: (c) => [_bodyTable(data)],
   ));
@@ -129,7 +133,7 @@ Future<void> exportPdf(DateTime day, BuildContext context, {int? classId, String
     );
     await Share.shareXFiles(
       [XFile(file.path, mimeType: 'application/pdf')],
-      subject: 'تقرير الحضور ${gregText(day)}',
+      subject: 'تقرير الحضور ${greg_ar(day)}',
     );
   } catch (e) {
     if (context.mounted) snack(context, 'تعذّر إنشاء PDF. تأكد من الإنترنت لأول مرة لتحميل الخط');
