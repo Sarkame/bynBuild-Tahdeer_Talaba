@@ -73,8 +73,8 @@ class _RootState extends State<Root> {
   }
 
   Future<void> _load() async {
+    final e = await Db.I.openSession();
     await Db.I.purgeExpired();
-    final e = await Db.I.session();
     if (!mounted) return;
     setState(() {
       _email = e;
@@ -89,9 +89,10 @@ class _RootState extends State<Root> {
       return AuthScreen(onDone: (e) => setState(() => _email = e));
     }
     return HomeShell(
+      key: ValueKey(_email),
       email: _email!,
       onLogout: () async {
-        await Db.I.setSetting('session', null);
+        await Db.I.logout();
         setState(() => _email = null);
       },
     );

@@ -92,7 +92,7 @@ class _HomePageState extends State<HomePage> {
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(shown.isEmpty ? 'مرحباً بك' : 'مرحباً بك يا $shown',
+            Text(shown.isEmpty ? 'مرحباً بك' : 'مرحباً بك أستاذ $shown',
                 style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 20)),
             const Text('ابدأ تحضير طلابك بسهولة', style: TextStyle(color: Colors.white70)),
           ]),

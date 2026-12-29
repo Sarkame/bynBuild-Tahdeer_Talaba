@@ -4,55 +4,99 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
+/// طبقة التخزين:
+/// - accounts.db : قاعدة الحسابات فقط (المستخدمون + الجلسة الحالية).
+/// - user_<hash>.db : ملف مستقل لكل حساب يحوي مدرسته وصفوفه وطلابه وسجلاته.
+/// لا تُفتح إلا قاعدة الحساب المسجل دخوله، وتُغلق عند تسجيل الخروج.
 class Db {
   Db._();
   static final Db I = Db._();
-  Database? _database;
 
-  Future<Database> get _db async {
-    _database ??= await openDatabase(
-      join(await getDatabasesPath(), 'tahdeer_v2.db'),
-      version: 3,
+  Database? _accounts;
+  Database? _data;
+
+  Future<Database> get _acc async {
+    _accounts ??= await openDatabase(
+      join(await getDatabasesPath(), 'accounts.db'),
+      version: 1,
       onConfigure: (d) async => d.execute('PRAGMA foreign_keys = ON'),
       onCreate: (d, _) async {
         await d.execute('CREATE TABLE users(id INTEGER PRIMARY KEY AUTOINCREMENT, display_name TEXT, full_name TEXT, email TEXT UNIQUE NOT NULL, phone TEXT, dial_iso TEXT, password_hash TEXT, salt TEXT, provider TEXT NOT NULL)');
+        await d.execute('CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT)');
+      },
+    );
+    return _accounts!;
+  }
+
+  /// قاعدة بيانات الحساب المفتوح حالياً فقط.
+  Future<Database> get _db async {
+    final d = _data;
+    if (d == null) throw StateError('لا توجد جلسة مفتوحة');
+    return d;
+  }
+
+  static String _fileFor(String email) {
+    final h = sha256.convert(utf8.encode(email.trim().toLowerCase())).toString();
+    return 'user_${h.substring(0, 40)}.db';
+  }
+
+  Future<void> _openData(String email) async {
+    await closeData();
+    _data = await openDatabase(
+      join(await getDatabasesPath(), _fileFor(email)),
+      version: 1,
+      onConfigure: (d) async => d.execute('PRAGMA foreign_keys = ON'),
+      onCreate: (d, _) async {
         await d.execute('CREATE TABLE school(id INTEGER PRIMARY KEY CHECK(id = 1), name TEXT, director TEXT, email TEXT, phone TEXT, dial_iso TEXT)');
         await d.execute('CREATE TABLE classes(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, deleted_at TEXT)');
         await d.execute('CREATE TABLE students(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, class_id INTEGER, deleted_at TEXT, FOREIGN KEY(class_id) REFERENCES classes(id) ON DELETE SET NULL)');
         await d.execute('CREATE TABLE attendance(id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, student_id INTEGER NOT NULL, status INTEGER NOT NULL, UNIQUE(day, student_id), FOREIGN KEY(student_id) REFERENCES students(id) ON DELETE CASCADE)');
-        await d.execute('CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT)');
-      },
-      onUpgrade: (d, oldV, _) async {
-        if (oldV < 3) await d.execute('ALTER TABLE users ADD COLUMN display_name TEXT');
-        if (oldV < 2) {
-          await d.execute('ALTER TABLE classes ADD COLUMN deleted_at TEXT');
-          await d.execute('ALTER TABLE students ADD COLUMN deleted_at TEXT');
-        }
       },
     );
-    return _database!;
+  }
+
+  Future<void> closeData() async {
+    await _data?.close();
+    _data = null;
   }
 
   String _hash(String salt, String pw) => sha256.convert(utf8.encode('$salt:$pw')).toString();
   String _digits(String s) => s.replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^0+'), '');
   String _newSalt() => base64Url.encode(List<int>.generate(16, (_) => Random.secure().nextInt(256)));
 
-  // ---------- Settings / session ----------
-  Future<String?> getSetting(String k) async {
-    final r = await (await _db).query('settings', where: 'key = ?', whereArgs: [k]);
+  // ---------- Session ----------
+  Future<String?> _setting(String k) async {
+    final r = await (await _acc).query('settings', where: 'key = ?', whereArgs: [k]);
     return r.isEmpty ? null : r.first['value'] as String?;
   }
 
-  Future<void> setSetting(String k, String? v) async {
-    final d = await _db;
+  Future<void> _setSetting(String k, String? v) async {
+    final a = await _acc;
     if (v == null) {
-      await d.delete('settings', where: 'key = ?', whereArgs: [k]);
+      await a.delete('settings', where: 'key = ?', whereArgs: [k]);
     } else {
-      await d.insert('settings', {'key': k, 'value': v}, conflictAlgorithm: ConflictAlgorithm.replace);
+      await a.insert('settings', {'key': k, 'value': v}, conflictAlgorithm: ConflictAlgorithm.replace);
     }
   }
 
-  Future<String?> session() => getSetting('session');
+  Future<String?> session() => _setting('session');
+
+  /// يُستدعى عند بدء التطبيق: يفتح بيانات الحساب المسجل دخوله فقط.
+  Future<String?> openSession() async {
+    final e = await session();
+    if (e == null) {
+      await closeData();
+      return null;
+    }
+    await _openData(e);
+    return e;
+  }
+
+  /// تسجيل الخروج: يغلق بيانات الحساب ويمسح الجلسة.
+  Future<void> logout() async {
+    await _setSetting('session', null);
+    await closeData();
+  }
 
   // ---------- Accounts ----------
   Future<String?> register({
@@ -62,12 +106,12 @@ class Db {
     required String dialIso,
     required String password,
   }) async {
-    final d = await _db;
+    final a = await _acc;
     final mail = email.trim().toLowerCase();
-    final exists = await d.query('users', where: 'email = ?', whereArgs: [mail]);
+    final exists = await a.query('users', where: 'email = ?', whereArgs: [mail]);
     if (exists.isNotEmpty) return 'هذا البريد مسجل مسبقاً';
     final salt = _newSalt();
-    await d.insert('users', {
+    await a.insert('users', {
       'full_name': name.trim(),
       'display_name': name.trim().split(RegExp(r'\s+')).first,
       'email': mail,
@@ -77,40 +121,57 @@ class Db {
       'salt': salt,
       'provider': 'password',
     });
-    await setSetting('session', mail);
+    await _openData(mail);
+    await _setSetting('session', mail);
     return null;
   }
 
   Future<bool> login(String email, String password) async {
-    final rows = await (await _db).query('users', where: 'email = ?', whereArgs: [email.trim().toLowerCase()]);
+    final a = await _acc;
+    final rows = await a.query('users', where: 'email = ?', whereArgs: [email.trim().toLowerCase()]);
     if (rows.isEmpty || rows.first['password_hash'] == null) return false;
     final r = rows.first;
     if (_hash(r['salt'] as String, password) != r['password_hash']) return false;
-    await setSetting('session', r['email'] as String);
+    final mail = r['email'] as String;
+    await _openData(mail);
+    await _setSetting('session', mail);
     return true;
   }
 
   Future<void> loginWithGoogle(String email, String name) async {
-    final d = await _db;
+    final a = await _acc;
     final mail = email.trim().toLowerCase();
-    final rows = await d.query('users', where: 'email = ?', whereArgs: [mail]);
+    final rows = await a.query('users', where: 'email = ?', whereArgs: [mail]);
     if (rows.isEmpty) {
-      await d.insert('users', {'full_name': name, 'email': mail, 'provider': 'google', 'display_name': name.trim().split(RegExp(r'\s+')).first});
+      await a.insert('users', {
+        'full_name': name,
+        'display_name': name.trim().split(RegExp(r'\s+')).first,
+        'email': mail,
+        'provider': 'google',
+      });
     }
-    await setSetting('session', mail);
+    await _openData(mail);
+    await _setSetting('session', mail);
   }
 
   Future<bool> resetPassword(String email, String phone, String newPassword) async {
-    final d = await _db;
-    final rows = await d.query('users', where: 'email = ?', whereArgs: [email.trim().toLowerCase()]);
+    final a = await _acc;
+    final rows = await a.query('users', where: 'email = ?', whereArgs: [email.trim().toLowerCase()]);
     if (rows.isEmpty) return false;
     final r = rows.first;
     final given = _digits(phone);
     if (given.isEmpty || _digits((r['phone'] as String?) ?? '') != given) return false;
     final salt = _newSalt();
-    await d.update('users', {'password_hash': _hash(salt, newPassword), 'salt': salt, 'provider': 'password'},
+    await a.update('users', {'password_hash': _hash(salt, newPassword), 'salt': salt, 'provider': 'password'},
         where: 'id = ?', whereArgs: [r['id']]);
     return true;
+  }
+
+  Future<Map<String, Object?>?> currentUser() async {
+    final e = await session();
+    if (e == null) return null;
+    final r = await (await _acc).query('users', where: 'email = ?', whereArgs: [e]);
+    return r.isEmpty ? null : r.first;
   }
 
   Future<void> updateProfile({
@@ -122,7 +183,7 @@ class Db {
     final e = await session();
     if (e == null) return;
     final first = name.trim().split(RegExp(r'\s+')).first;
-    await (await _db).update(
+    await (await _acc).update(
       'users',
       {
         'full_name': name.trim(),
@@ -138,25 +199,18 @@ class Db {
   Future<bool> changePassword(String oldPw, String newPw) async {
     final e = await session();
     if (e == null) return false;
-    final db = await _db;
-    final rows = await db.query('users', where: 'email = ?', whereArgs: [e]);
+    final a = await _acc;
+    final rows = await a.query('users', where: 'email = ?', whereArgs: [e]);
     if (rows.isEmpty || rows.first['password_hash'] == null) return false;
     final r = rows.first;
     if (_hash(r['salt'] as String, oldPw) != r['password_hash']) return false;
     final salt = _newSalt();
-    await db.update('users', {'password_hash': _hash(salt, newPw), 'salt': salt},
+    await a.update('users', {'password_hash': _hash(salt, newPw), 'salt': salt},
         where: 'id = ?', whereArgs: [r['id']]);
     return true;
   }
 
-  Future<Map<String, Object?>?> currentUser() async {
-    final e = await session();
-    if (e == null) return null;
-    final r = await (await _db).query('users', where: 'email = ?', whereArgs: [e]);
-    return r.isEmpty ? null : r.first;
-  }
-
-  // ---------- School ----------
+  // ---------- School (بيانات الحساب الحالي فقط) ----------
   Future<Map<String, Object?>> getSchool() async {
     final r = await (await _db).query('school', where: 'id = 1');
     return r.isEmpty ? <String, Object?>{} : r.first;
@@ -179,7 +233,6 @@ class Db {
     }
   }
 
-  /// ينقل الصف وطلابه إلى المهملات بنفس التوقيت لتتم استعادتهم معاً.
   Future<void> deleteClass(int id) async {
     final d = await _db;
     final ts = DateTime.now().toIso8601String();
@@ -256,9 +309,10 @@ class Db {
     }
   }
 
-  /// يحذف نهائياً كل ما مر عليه 15 يوماً في المهملات.
+  /// يحذف نهائياً ما مر عليه 15 يوماً في مهملات الحساب الحالي فقط.
   Future<void> purgeExpired() async {
-    final d = await _db;
+    final d = _data;
+    if (d == null) return;
     final cutoff = DateTime.now().subtract(const Duration(days: 15)).toIso8601String();
     await d.transaction((t) async {
       await t.delete('students', where: 'deleted_at IS NOT NULL AND deleted_at < ?', whereArgs: [cutoff]);
