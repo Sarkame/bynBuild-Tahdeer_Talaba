@@ -38,15 +38,17 @@ Future<void> exportPdf(DateTime day, BuildContext context, {int? classId, String
         Directionality(
           textDirection: TextDirection.rtl,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('تقرير الحضور', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              Text('تقرير التحضير',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
               SizedBox(height: 8),
-              Text('اسم المدرسة: ${school['name'] ?? '-'}'),
-              Text('اسم المعلم: ${school['director'] ?? '-'}'),
-              if (className != null) Text('الصف: $className'),
-              Text('التاريخ الهجري: ${hijriText(day)}'),
-              Text('التاريخ الميلادي: ${gregText(day)}'),
+              Text('اسم المدرسة: ${school['name'] ?? '-'}', textAlign: TextAlign.right),
+              Text('اسم المعلم: ${school['director'] ?? '-'}', textAlign: TextAlign.right),
+              if (className != null) Text('الصف: $className', textAlign: TextAlign.right),
+              Text('التاريخ الهجري: ${hijriText(day)}', textAlign: TextAlign.right),
+              Text('التاريخ الميلادي: ${gregText(day)}', textAlign: TextAlign.right),
               SizedBox(height: 12),
               TableHelper.fromTextArray(
                 headers: ['الحالة', 'الفصل', 'اسم الطالب', 'م'],

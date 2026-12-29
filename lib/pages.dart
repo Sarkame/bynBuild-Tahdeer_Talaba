@@ -399,9 +399,7 @@ class _AttendancePageState extends State<AttendancePage> {
               children: [
                 Text(
                   s['name'] as String,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, height: 1.3),
                 ),
                 if (s['class_name'] != null)
                   Text(s['class_name'] as String,
